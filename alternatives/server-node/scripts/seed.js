@@ -10,7 +10,8 @@ import { localDate } from '../src/util.js';
 
 const demo = process.argv.includes('--demo');
 const email = (process.env.SEED_HOD_EMAIL || 'hod@mmu.ac.ug').toLowerCase();
-const password = process.env.SEED_HOD_PASSWORD || (demo ? 'ChangeMe123!' : '');
+const crypto = require('crypto');
+const password = process.env.SEED_HOD_PASSWORD || (demo ? crypto.randomBytes(12).toString('base64url') : '');
 if (password.length < 8) {
   console.error('Set SEED_HOD_PASSWORD (min 8 characters).');
   process.exit(1);
@@ -30,8 +31,9 @@ await upsertUser('Head of Department', email, password, 'HOD');
 console.log(`H.O.D account ready: ${email}`);
 
 if (demo) {
-  const l1 = await upsertUser('Dr. Demo Lecturer', 'lecturer1@mmu.ac.ug', 'Lecturer123!', 'LECTURER');
-  const l2 = await upsertUser('Ms. Second Lecturer', 'lecturer2@mmu.ac.ug', 'Lecturer123!', 'LECTURER');
+  const lecturerPassword = crypto.randomBytes(12).toString('base64url');
+  const l1 = await upsertUser('Dr. Demo Lecturer', 'lecturer1@mmu.ac.ug', lecturerPassword, 'LECTURER');
+  const l2 = await upsertUser('Ms. Second Lecturer', 'lecturer2@mmu.ac.ug', lecturerPassword, 'LECTURER');
   const rooms = {};
   for (const [code, name, cap, proj] of [['LH-101', 'Lecture Hall 101', 120, 1], ['LH-102', 'Lecture Hall 102', 60, 0]]) {
     const key = crypto.randomBytes(24).toString('hex');
@@ -49,6 +51,7 @@ if (demo) {
   await pool.query("UPDATE settings SET value = CAST(value AS UNSIGNED) + 1 WHERE name = 'timetable_version'");
   console.log('\nDemo data created. Terminal credentials (save them now; shown once):');
   for (const [code, v] of Object.entries(rooms)) console.log(`  ${code}  device key: ${v.key}`);
-  console.log('\nDemo lecturer card UID: 04A1B2C3   (lecturer1@mmu.ac.ug / Lecturer123!)');
+  console.log('\nDemo lecturer card UID: 04A1B2C3');
+  console.log(`Demo lecturer login: lecturer1@mmu.ac.ug / ${lecturerPassword}`);
 }
 await pool.end();

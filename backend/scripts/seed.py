@@ -20,7 +20,7 @@ from app.util import local_date, now_local  # noqa: E402
 
 demo = "--demo" in sys.argv
 email = os.getenv("SEED_HOD_EMAIL", "hod@mmu.ac.ug").lower()
-password = os.getenv("SEED_HOD_PASSWORD") or ("ChangeMe123!" if demo else "")
+password = os.getenv("SEED_HOD_PASSWORD") or (secrets.token_urlsafe(12) if demo else "")
 if len(password) < 8:
     sys.exit("Set SEED_HOD_PASSWORD (min 8 characters).")
 
@@ -36,8 +36,9 @@ with conn() as c:
     upsert_user(c, "Head of Department", email, password, "HOD")
     print(f"H.O.D account ready: {email}")
     if demo:
-        l1 = upsert_user(c, "Dr. Demo Lecturer", "lecturer1@mmu.ac.ug", "Lecturer123!", "LECTURER")
-        upsert_user(c, "Ms. Second Lecturer", "lecturer2@mmu.ac.ug", "Lecturer123!", "LECTURER")
+        lecturer_password = secrets.token_urlsafe(12)
+        l1 = upsert_user(c, "Dr. Demo Lecturer", "lecturer1@mmu.ac.ug", lecturer_password, "LECTURER")
+        upsert_user(c, "Ms. Second Lecturer", "lecturer2@mmu.ac.ug", lecturer_password, "LECTURER")
         rooms = {}
         for code, name, cap, proj in [("LH-101", "Lecture Hall 101", 120, 1), ("LH-102", "Lecture Hall 102", 60, 0)]:
             row = q1(c, "SELECT id FROM rooms WHERE code = %s", (code,))
@@ -57,4 +58,5 @@ with conn() as c:
         print("\nDemo data created. Terminal credentials (save them now; shown once):")
         for code, (_id, key) in rooms.items():
             print(f"  {code}  device key: {key}")
-        print("\nDemo lecturer card UID: 04A1B2C3   (lecturer1@mmu.ac.ug / Lecturer123!)")
+        print("\nDemo lecturer card UID: 04A1B2C3")
+        print(f"Demo lecturer login: lecturer1@mmu.ac.ug / {lecturer_password}")

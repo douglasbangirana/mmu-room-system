@@ -102,17 +102,35 @@ function NextUp({ slots, go }) {
   );
 }
 
-function Attention({ rooms, onView }) {
-  const list = rooms.filter((r) => r.status === 'OCCUPIED_UNAUTHORIZED' || r.status === 'UNVERIFIED');
+function Attention({ rooms, slots, onView, onTimetable, go }) {
+  const items = [
+    ...rooms.filter((r) => r.status === 'OCCUPIED_UNAUTHORIZED')
+      .map((room) => ({ key: `unauthorized-${room.id}`, kind: 'unauthorized', room })),
+    ...rooms.filter((r) => r.status === 'UNVERIFIED')
+      .map((room) => ({ key: `terminal-${room.id}`, kind: 'terminal', room })),
+    ...slots.filter((slot) => slot.verification_status === 'UNVERIFIED')
+      .map((slot) => ({ key: `slot-${slot.id}`, kind: 'slot', slot })),
+  ];
   return (
     <section className="card a-att">
-      <div className="chead"><h3>Needs attention</h3><span className="count">{list.length}</span></div>
-      {list.length === 0 ? <div className="allgood"><Icon name="check" size={18} />All rooms are healthy.</div> : (
+      <div className="chead"><h3>Action center</h3><span className="count">{items.length}</span></div>
+      {items.length === 0 ? <div className="allgood"><Icon name="check" size={18} />No room or timetable issues need attention.</div> : (
         <ul className="plist">
-          {list.slice(0, 4).map((r) => {
-            const off = r.status === 'UNVERIFIED';
+          {items.slice(0, 6).map((item) => {
+            if (item.kind === 'slot') {
+              return (
+                <li key={item.key}>
+                  <span className="pico warn"><Icon name="clock" size={18} /></span>
+                  <div><b>{item.slot.room_code} · {item.slot.course_label || 'Booked lecture'}</b>
+                    <span className="muted small">No check-in recorded for {item.slot.lecturer}</span></div>
+                  <button className="btn ghost small" onClick={onTimetable}>Review</button>
+                </li>
+              );
+            }
+            const r = item.room;
+            const off = item.kind === 'terminal';
             return (
-              <li key={r.id}>
+              <li key={item.key}>
                 <span className={`pico ${off ? 'off' : 'warn'}`}><Icon name={off ? 'wifioff' : 'alert'} size={18} /></span>
                 <div><b>{r.code}</b><span className="muted small">{off ? 'Terminal not reporting' : `Unauthorized: ${r.occupant || 'unknown'}`}</span></div>
                 <button className="btn ghost small" onClick={() => onView(r)}>View</button>
@@ -121,6 +139,7 @@ function Attention({ rooms, onView }) {
           })}
         </ul>
       )}
+      {items.length > 6 && <button className="linkbtn" onClick={() => go('logs')}>Open logs and summary</button>}
     </section>
   );
 }
@@ -200,76 +219,54 @@ export function Activity({ events, go, compact }) {
   );
 }
 
-const DAY_MS = 86400000;
 const startOf = (s) => new Date(`${s.slot_date}T${s.start_time}`);
 const endOf = (s) => new Date(`${s.slot_date}T${s.end_time}`);
 function dayLabel(isoDate) {
-  const d = new Date(`${isoDate}T00:00:00`);
-  const t0 = new Date(); t0.setHours(0, 0, 0, 0);
-  const diff = Math.round((d - t0) / DAY_MS);
+  const date = new Date(`${isoDate}T00:00:00`);
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const diff = Math.round((date - today) / 86400000);
   if (diff === 0) return 'Today';
   if (diff === 1) return 'Tomorrow';
-  return d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'short' });
-}
-function until(ms) {
-  const m = Math.max(0, Math.round(ms / 60000));
-  if (m < 60) return `in ${m} min`;
-  const h = Math.floor(m / 60);
-  if (h < 24) return `in ${h} h${m % 60 ? ` ${m % 60} min` : ''}`;
-  return `in ${Math.round(h / 24)} d`;
-}
-function weekLabel() {
-  const t = new Date();
-  const mon = new Date(t); mon.setDate(t.getDate() - ((t.getDay() + 6) % 7));
-  const sun = new Date(mon); sun.setDate(mon.getDate() + 6);
-  const f = (d) => d.toLocaleDateString([], { day: 'numeric', month: 'short' });
-  return `${f(mon)} \u2013 ${f(sun)}`;
+  return date.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'short' });
 }
 
-/** A lecturer's own lectures for the rest of this week, grouped by day. */
-function MyLectures({ items }) {
+/** The current or next timetable-assigned lecture for the dashboard. */
+function MyLectures({ items, rooms }) {
   const now = new Date();
   const rows = (items || []).map((s) => ({ ...s, st: startOf(s), en: endOf(s) }));
-  const left = rows.filter((s) => s.en > now);              // in progress, or still to come
-  const held = rows.length - left.length;
-  const next = left.find((s) => s.st > now);
-  const groups = [];
-  left.forEach((s) => {
-    const g = groups[groups.length - 1];
-    if (g && g.date === s.slot_date) g.items.push(s); else groups.push({ date: s.slot_date, items: [s] });
-  });
+  const focus = rows.find((s) => s.st <= now && s.en > now) || rows.find((s) => s.st > now);
+  const focusRoom = focus && rooms.find((r) => r.code === focus.room_code);
   return (
     <section className="card a-mine">
-      <div className="chead"><h3>My lectures this week</h3><span className="muted small">{weekLabel()}</span></div>
-      {items === null ? <div className="empty">Loading…</div>
-        : left.length === 0 ? <div className="empty">{rows.length ? 'No more lectures this week.' : 'No lectures are booked for you this week.'}</div>
-        : (
-          <div className="mine">
-            {groups.map((g) => (
-              <div key={g.date} className="mday">
-                <div className="mdate">{dayLabel(g.date)}</div>
-                {g.items.map((s) => {
-                  const live = s.st <= now && s.en > now;
-                  return (
-                    <div key={s.id} className={`mrow${live ? ' live' : ''}`}>
-                      <span className="mtime">{s.start_time.slice(0, 5)}<i>{s.end_time.slice(0, 5)}</i></span>
-                      <div className="mmain">
-                        <b>{s.course_label || 'Lecture'}</b>
-                        <span className="muted small">{s.room_code}{s.room_name && s.room_name !== s.room_code ? ` \u00B7 ${s.room_name}` : ''}</span>
-                      </div>
-                      <span className="mpills">
-                        {live && <span className="pill ok">In progress</span>}
-                        {live && (s.verification_status === 'VERIFIED' ? <span className="pill ok">Checked in</span> : <span className="pill warn">Not checked in</span>)}
-                        {!live && s === next && <span className="pill free">Next {until(s.st - now)}</span>}
-                      </span>
-                    </div>
-                  );
-                })}
+      {items === null ? <div className="empty">Loading lectures…</div>
+        : focus ? (
+          <div className="lecture-focus" role="status">
+            <div className="chead"><h3>{focus.st <= now ? 'Lecture in progress' : 'Upcoming lecture'}</h3>
+              <span className={`pill ${focus.verification_status === 'VERIFIED' ? 'ok' : 'warn'}`}>
+                {focus.verification_status === 'VERIFIED' ? 'Check-in recorded' : 'Waiting for check-in'}
+              </span>
+            </div>
+            <div className="lecture-focus-main">
+              <div>
+                <b>{focus.course_label || 'Lecture'}</b>
+                <span className="muted small">{dayLabel(focus.slot_date)} · {focus.start_time.slice(0, 5)}–{focus.end_time.slice(0, 5)}</span>
               </div>
-            ))}
+              <div className="lecture-focus-room">
+                <span className="muted small">Assigned room</span>
+                <b>{focus.room_code}{focus.room_name && focus.room_name !== focus.room_code ? ` · ${focus.room_name}` : ''}</b>
+                {focusRoom && <span className={`pill ${STATUS[focusRoom.status].cls}`}>{STATUS[focusRoom.status].label}</span>}
+              </div>
+            </div>
+            <p className="muted small">
+              {focus.verification_status === 'VERIFIED'
+                ? 'Your card check-in matches this timetable slot.'
+                : 'Swipe your registered card at the terminal in this assigned room. The system checks your card, room and timetable.'}
+            </p>
+            {focusRoom && focusRoom.status === 'UNVERIFIED' && (
+              <p className="msg info" role="status">This room’s terminal is not reporting. Contact the H.O.D. if it stays offline.</p>
+            )}
           </div>
-        )}
-      {rows.length > 0 && <div className="muted small">{left.length} still to come{held ? ` \u00B7 ${held} already held` : ''}</div>}
+        ) : items !== null ? <div className="empty">No more lectures this week. Open <b>My lectures</b> to review completed lectures.</div> : null}
     </section>
   );
 }
@@ -356,12 +353,12 @@ export default function Rooms({ user, go, query = '' }) {
   useEffect(() => {
     if (isHod) return undefined;
     let live = true;
-    const load = async () => {
+    const loadLectures = async () => {
       try { const d = await api('/me/lectures'); if (live) setMine(d); }
       catch { if (live) setMine((m) => m || []); }
     };
-    load();
-    const t = setInterval(load, 60000);
+    loadLectures();
+    const t = setInterval(loadLectures, 60000);
     return () => { live = false; clearInterval(t); };
   }, [isHod]);
 
@@ -396,10 +393,10 @@ export default function Rooms({ user, go, query = '' }) {
         <Kpi id="alert" label="Alerts" value={c.unauth + c.off} foot={c.unauth + c.off ? `${c.unauth} unauthorized \u00B7 ${c.off} offline` : 'All clear'} active={filter === 'alert'} onSelect={setFilter} />
       </div>
 
-      {!isHod && <MyLectures items={mine} />}
+      {!isHod && <MyLectures items={mine} rooms={list} />}
       {isHod && <Analytics days={days} series={series} />}
       {isHod && <NextUp slots={slots} go={go} />}
-      {isHod && <Attention rooms={list} onView={setOpen} />}
+      {isHod && <Attention rooms={list} slots={slots} onView={setOpen} onTimetable={() => go('timetable')} go={go} />}
 
       <section className="card a-tbl">
         <div className="chead">

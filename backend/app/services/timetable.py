@@ -1,19 +1,43 @@
 import csv
 import io
+import re
 
 from ..db import q
 from ..util import time_to_sec, tz_offset_sec
 from .validators import norm_time, valid_date
 
 REQUIRED_HEADERS = ["lecturer_email", "room_code", "date", "start", "end"]
+HEADER_ALIASES = {
+    "lecturer_email_address": "lecturer_email",
+    "email": "lecturer_email",
+    "email_address": "lecturer_email",
+    "room": "room_code",
+    "venue": "room_code",
+    "lecture_date": "date",
+    "slot_date": "date",
+    "start_time": "start",
+    "end_time": "end",
+    "course_label": "course",
+    "course_name": "course",
+}
+
+
+def _normalise_header(value):
+    header = re.sub(r"[\s-]+", "_", (value or "").strip().lstrip("\ufeff").lower())
+    return HEADER_ALIASES.get(header, header)
 
 
 def parse_csv(text: str):
     """CSV text -> list of row dicts. Raises ValueError with a readable message."""
-    reader = csv.DictReader(io.StringIO(text.lstrip("\ufeff")))
+    content = text.lstrip("\ufeff")
+    try:
+        dialect = csv.Sniffer().sniff(content[:4096], delimiters=",;\t")
+    except csv.Error:
+        dialect = csv.excel
+    reader = csv.DictReader(io.StringIO(content), dialect=dialect)
     if not reader.fieldnames:
         raise ValueError("The CSV file has no data rows.")
-    reader.fieldnames = [(h or "").strip().lower() for h in reader.fieldnames]
+    reader.fieldnames = [_normalise_header(h) for h in reader.fieldnames]
     rows = []
     for r in reader:
         clean = {k: (v or "").strip() for k, v in r.items() if k and isinstance(v, (str, type(None)))}

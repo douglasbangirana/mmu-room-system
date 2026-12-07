@@ -1,3 +1,4 @@
+import re
 import time
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
@@ -6,6 +7,7 @@ import bcrypt
 import jwt
 from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel
+from pymysql.err import IntegrityError
 
 from ..apirouter import ApiRouter
 from .. import config
@@ -24,29 +26,66 @@ class Login(BaseModel):
 
 @router.post("/login")
 def login(body: Login, request: Request):
-    # Simple in-memory limiter: 20 attempts per 15 minutes per address
+    # Count failures only; successful sign-ins behind a campus NAT do not consume the shared limit.
     ip = request.client.host if request.client else "?"
+    email = body.email.strip().lower()
+    key = f"login:{ip}"
     now = time.time()
-    _attempts[ip] = [t for t in _attempts[ip] if now - t < 900]
-    if len(_attempts[ip]) >= 20:
+    _attempts[key] = [t for t in _attempts[key] if now - t < 900]
+    if len(_attempts[key]) >= 100:
         raise HTTPException(429, "Too many login attempts. Try again in 15 minutes.")
-    _attempts[ip].append(now)
 
     with conn() as c:
-        user = q1(c, "SELECT * FROM users WHERE email = %s", (body.email.strip().lower(),))
+        user = q1(c, "SELECT * FROM users WHERE email = %s", (email,))
     stored = user["password_hash"] if user else _DUMMY
     ok = bcrypt.checkpw(body.password.encode(), stored.encode())    # also verifies hashes made by the Node version
     if not user or not user["active"] or not ok:
+        _attempts[key].append(now)
         raise HTTPException(401, "Wrong email or password")
+    _attempts.pop(key, None)
     token = jwt.encode({"sub": str(user["id"]), "role": user["role"],
                         "exp": datetime.now(timezone.utc) + timedelta(hours=config.JWT_EXPIRES_HOURS)},
                        config.JWT_SECRET, algorithm="HS256")
     return {"token": token, "user": {"id": user["id"], "name": user["name"], "email": user["email"], "role": user["role"]}}
 
 
+@router.get("/me")
+def me(user: dict = Depends(current_user)):
+    """Return the active account's current database-backed identity for session refresh."""
+    return user
+
+
 class ChangePassword(BaseModel):
     current_password: str = ""
     new_password: str = ""
+
+
+class ContactInfo(BaseModel):
+    name: str
+    email: str
+
+
+@router.patch("/profile")
+def update_profile(body: ContactInfo, me: dict = Depends(current_user)):
+    """Allow a signed-in person to update their own name and contact email."""
+    name = body.name.strip()
+    email = body.email.strip().lower()
+    if not name or len(name) > 120:
+        raise HTTPException(400, "Name must be between 1 and 120 characters")
+    if len(email) > 254 or not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+        raise HTTPException(400, "Enter a valid email address")
+    try:
+        with conn() as c:
+            x(c, "UPDATE users SET name = %s, email = %s WHERE id = %s",
+              (name, email, me["id"]))
+            user = q1(c, "SELECT id, name, email, role FROM users WHERE id = %s", (me["id"],))
+    except IntegrityError as e:
+        if e.args and e.args[0] == 1062:
+            raise HTTPException(409, "That email address is already in use")
+        raise
+    if not user:
+        raise HTTPException(404, "Account not found")
+    return {"user": user}
 
 
 @router.post("/change-password")

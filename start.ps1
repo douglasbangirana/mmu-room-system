@@ -25,6 +25,16 @@ if (-not (Test-Path $py)) {
     }
 }
 
+$poolRequirement = Get-Content "$PSScriptRoot\backend\requirements.txt" | Where-Object { $_ -match '^\s*DBUtils(?:[<>=!~].*)?$' } | Select-Object -First 1
+if ($poolRequirement) {
+    & $py -c "import dbutils.pooled_db" 2>$null
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "Installing the database connection-pool dependency..." -ForegroundColor Yellow
+        & $py -m pip install "$poolRequirement"
+        if ($LASTEXITCODE -ne 0) { Fail "Could not install the database connection-pool dependency." }
+    }
+}
+
 if (-not (Test-Path ".env")) {
     Write-Host "First run: creating backend\.env with a new secret..." -ForegroundColor Yellow
     $secret = & $py -c "import secrets;print(secrets.token_hex(32))"
@@ -39,6 +49,7 @@ Write-Host "Starting the server..." -ForegroundColor Cyan
 Start-Process powershell -ArgumentList '-NoExit', '-Command', "`$host.UI.RawUI.WindowTitle='MMU server (close to stop)'; Set-Location '$PSScriptRoot\backend'; .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 0.0.0.0 --port 3000"
 Start-Sleep -Seconds 4
 Start-Process "http://localhost:3000"
-Write-Host "`nOpen http://localhost:3000   (log in with hod@mmu.ac.ug / ChangeMe123!)" -ForegroundColor Green
+Write-Host "`nOpen http://localhost:3000" -ForegroundColor Green
+Write-Host "Login credentials are in backend\.generated_credentials.json after first-time database setup."
 Write-Host "Keep the server window open while you use the system. Close it to stop."
 Start-Sleep -Seconds 6

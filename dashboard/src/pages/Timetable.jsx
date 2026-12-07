@@ -1,9 +1,20 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, download } from '../api.js';
+import { createDemoTimetable } from '../demoTimetable.js';
 
 const today = () => new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD in local time
 const TEMPLATE = 'lecturer_email,room_code,date,start,end,course\nlecturer1@mmu.ac.ug,LH-101,2026-11-02,09:00,11:00,SE 301\n';
 const EMPTY = { lecturer_email: '', room_code: '', date: today(), start: '', end: '', course: '' };
+
+function downloadDemo() {
+  const demo = createDemoTimetable();
+  const url = URL.createObjectURL(new Blob([demo.csv], { type: 'text/csv;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = demo.filename;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
 export default function Timetable({ query = '' }) {
   const [date, setDate] = useState(today());
@@ -93,6 +104,7 @@ export default function Timetable({ query = '' }) {
         <div className="row">
           <input type="file" accept=".csv,text/csv" onChange={pickFile} aria-label="Choose CSV file" />
           <a href={`data:text/csv;charset=utf-8,${encodeURIComponent(TEMPLATE)}`} download="timetable-template.csv">Download template</a>
+          <button type="button" className="btn ghost small" onClick={downloadDemo}>Download next week’s demo timetable</button>
         </div>
         {preview && (
           <>

@@ -1,6 +1,7 @@
 fastapi>=0.115
 uvicorn>=0.30
 pymysql>=1.1
+DBUtils>=3.1
 cryptography>=42
 pyjwt>=2.8
 bcrypt>=4.1

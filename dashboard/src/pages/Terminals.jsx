@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api.js';
-import { Icon } from '../icons.jsx';
 import { Activity, ago } from './Rooms.jsx';
 
 const POLL_MS = 3000;
@@ -32,10 +31,8 @@ function SignalBars({ signal, rssi }) {
 
 export default function Terminals() {
   const [data, setData] = useState(null);
-  const [sys, setSys] = useState(null);
   const [events, setEvents] = useState([]);
   const [error, setError] = useState('');
-  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -49,43 +46,14 @@ export default function Terminals() {
     const t = setInterval(load, POLL_MS);
     return () => { live = false; clearInterval(t); };
   }, []);
-  useEffect(() => {
-    let live = true;
-    const load = () => api('/system').then((s) => live && setSys(s)).catch(() => {});
-    load();
-    const t = setInterval(load, 60000);
-    return () => { live = false; clearInterval(t); };
-  }, []);
-
   const rows = data ? data.terminals : [];
   const count = (st) => rows.filter((r) => r.state === st).length;
   const queued = rows.reduce((a, r) => a + (r.queue_len || 0), 0);
   const allWaiting = rows.length > 0 && rows.every((r) => r.state === 'WAITING');
 
-  async function copy(text) {
-    try { await navigator.clipboard.writeText(text); } catch { /* clipboard may be blocked: the text is still selectable */ }
-    setCopied(true); setTimeout(() => setCopied(false), 2000);
-  }
-
   return (
     <div className="termpage">
       {error && <div className="msg err" role="alert">{error}</div>}
-
-      <section className="card">
-        <div className="chead"><h3>Connect a terminal</h3>{sys && <span className="muted small">Server v{sys.version} {'\u00B7'} database {sys.database}</span>}</div>
-        {sys && sys.recommended ? (
-          <>
-            <p className="muted">Give every ESP32 this address. It must be on the same Wi-Fi as this computer.</p>
-            <div className="addr"><code>{sys.recommended}</code><button className="btn small" onClick={() => copy(sys.recommended)}><Icon name="copy" size={14} />{copied ? 'Copied' : 'Copy'}</button></div>
-            {sys.api_bases.length > 1 && <p className="muted small">Other addresses this computer has: {sys.api_bases.slice(1).join(', ')}. Use one of these only if the first does not work.</p>}
-          </>
-        ) : <div className="msg err">This computer&rsquo;s Wi-Fi address could not be detected. Run <code>ipconfig</code> and use the IPv4 address in <code>http://ADDRESS:3000/api</code>.</div>}
-        <ol className="steps">
-          <li>Run <code>configure-firmware.bat</code>. It fills in this address, your Wi-Fi and the room&rsquo;s key for you.</li>
-          <li>Upload the firmware to the ESP32 and power it on.</li>
-          <li>Within about 30 seconds its row below turns <b>Online</b> and the Dashboard starts showing live data.</li>
-        </ol>
-      </section>
 
       {allWaiting && (
         <div className="msg info" role="status">No terminal has connected yet. This page updates by itself, so leave it open while you upload the firmware.</div>

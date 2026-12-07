@@ -16,8 +16,9 @@ import urllib.request
 BASE = os.getenv("API", "http://localhost:3000/api")
 def _default_key(room):
     try:
-        seed = json.loads((__import__("pathlib").Path(__file__).resolve().parent.parent / "seed" / "seed_data.json").read_text(encoding="utf-8"))
-        return next(r["device_key"] for r in seed["rooms"] if r["code"] == room)
+        root = __import__("pathlib").Path(__file__).resolve().parent.parent
+        credentials = json.loads((root / ".generated_credentials.json").read_text(encoding="utf-8"))
+        return credentials["device_keys"].get(room, "")
     except Exception:
         return ""
 

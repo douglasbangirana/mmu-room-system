@@ -1,3 +1,4 @@
+from datetime import timedelta
 from typing import Optional
 
 from fastapi import Depends, HTTPException, Query
@@ -26,3 +27,18 @@ def my_lectures(frm: Optional[str] = Query(None, alias="from"), to: Optional[str
                          FROM timetable_slots t JOIN rooms r ON r.id = t.room_id
                         WHERE t.user_id = %s AND t.slot_date BETWEEN %s AND %s
                         ORDER BY t.slot_date, t.start_time""", (user["id"], frm, to))
+
+
+@router.get("/activity")
+def my_activity(limit: int = Query(12, ge=1, le=50), user: dict = Depends(current_user)):
+    """Recent check-in history for the signed-in user only."""
+    since = now_local() - timedelta(days=7)
+    with conn() as c:
+        return q(c, """SELECT e.id, e.event_time, e.event_type, e.result, e.flagged, e.synced_late,
+                              e.details, r.code AS room
+                         FROM event_logs e LEFT JOIN rooms r ON r.id = e.room_id
+                        WHERE e.user_id = %s
+                          AND e.event_time >= %s
+                          AND e.event_type IN ('SWIPE_IN_AUTHORIZED', 'SWIPE_IN_UNAUTHORIZED', 'SWIPE_OUT', 'AUTO_CLOSED')
+                        ORDER BY e.event_time DESC, e.id DESC
+                        LIMIT %s""", (user["id"], since, limit))

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { api } from '../api.js';
+import BrandLogo from '../BrandLogo.jsx';
 
 export default function Login({ onLogin }) {
   const [email, setEmail] = useState('');
@@ -18,8 +19,9 @@ export default function Login({ onLogin }) {
   return (
     <div className="login">
       <div className="login-card">
-        <div className="logo big"><span className="mark" />MMU Rooms</div>
-        <div>
+        <BrandLogo big />
+        <div className="login-intro">
+          <p className="login-eyebrow">Secure staff portal</p>
           <h1>Welcome back</h1>
           <p className="muted">Log in to see which lecture rooms are free right now.</p>
         </div>

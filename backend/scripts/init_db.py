@@ -5,6 +5,8 @@
    demo card and the BSSE4 timetable from backend/seed/seed_data.json. Existing rows are kept.
 """
 import json
+import os
+import secrets
 import sys
 from datetime import date, timedelta
 from pathlib import Path
@@ -64,14 +66,21 @@ def main():
 
         data = json.loads(SEED.read_text(encoding="utf-8"))
         print("First run: loading starter data...")
+        hod_password = os.getenv("SEED_HOD_PASSWORD") or secrets.token_urlsafe(12)
+        lecturer_password = os.getenv("SEED_LECTURER_PASSWORD") or secrets.token_urlsafe(12)
+        credentials = {"accounts": {}, "device_keys": {}}
         for u in data["users"]:
-            h = bcrypt.hashpw(u["password"].encode(), bcrypt.gensalt(10)).decode()
+            password = hod_password if u["role"] == "HOD" else lecturer_password
+            h = bcrypt.hashpw(password.encode(), bcrypt.gensalt(10)).decode()
             run(cur, "INSERT INTO users (name, email, password_hash, role) VALUES (%s,%s,%s,%s) ON DUPLICATE KEY UPDATE name = name",
                 (u["name"], u["email"].lower(), h, u["role"]))
+            credentials["accounts"][u["email"].lower()] = password
         for r in data["rooms"]:
+            device_key = secrets.token_hex(24)
             run(cur, """INSERT INTO rooms (code, name, capacity, has_projector, device_key_hash) VALUES (%s,%s,%s,%s,%s)
                         ON DUPLICATE KEY UPDATE device_key_hash = VALUES(device_key_hash)""",
-                (r["code"], r["name"], r["capacity"], r["projector"], sha256(r["device_key"])))
+                (r["code"], r["name"], r["capacity"], r["projector"], sha256(device_key)))
+            credentials["device_keys"][r["code"]] = device_key
         for c in data["cards"]:
             run(cur, "INSERT IGNORE INTO rfid_cards (card_uid, user_id) SELECT %s, id FROM users WHERE email = %s", (c["uid"], c["email"]))
 
@@ -89,10 +98,12 @@ def main():
 
         run(cur, "UPDATE settings SET value = CAST(value AS UNSIGNED) + 1 WHERE name = 'timetable_version'")
         run(cur, "INSERT INTO settings (name, value) VALUES ('seed_version', %s) ON DUPLICATE KEY UPDATE value = VALUES(value)", (SEED_VERSION,))
+        credentials_file = ROOT / ".generated_credentials.json"
+        credentials_file.write_text(json.dumps(credentials, indent=2), encoding="utf-8")
 
     print("\nStarter data loaded.")
-    print("  H.O.D login:      hod@mmu.ac.ug / ChangeMe123!")
-    print("  Lecturer login:   lecturer1@mmu.ac.ug / Lecturer123!   (all lecturers use Lecturer123!)")
+    print("  Generated credentials: backend/.generated_credentials.json")
+    print("  Rotate these values before any real deployment.")
     print("  Demo card:        04A1B2C3 (belongs to lecturer1; has an all-day slot in LH-101 for 60 days)")
     return 0
 

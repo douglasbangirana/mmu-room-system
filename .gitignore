@@ -1,3 +1,15 @@
-config.h 
-*.bin 
-*.elf 
+# Secrets and personal settings: never commit these
+.env
+backend/.generated_credentials.json
+firmware/src/config.h
+firmware-arduino-ide/mmu_terminal/config.h
+
+# Installed or generated on each machine
+node_modules/
+.venv/
+__pycache__/
+.pio/
+*.pyc
+
+# NOTE: dashboard/dist/ IS committed on purpose, so a fresh clone runs without Node.
+# After you change anything in dashboard/src, rebuild it (see dashboard/README.md) and commit dist/ again.

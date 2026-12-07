@@ -1,4 +1,4 @@
-"""Fills in the terminal settings (Wi-Fi, your PC's address, room and key) for you.
+"""Fills in terminal settings (Wi-Fi, API URL, room, and key) for you.
 
 Run it with configure-firmware.bat. It edits firmware/src/config.h and the Arduino IDE copy together.
 """
